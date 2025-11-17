@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Killers Darts</title>
+  <style>
+    :root{--bg:#f6f8fb;--card:#ffffff;--muted:#6b7280;--accent:#0ea5b3;--accent-2:#06b6d4;--success:#16a34a;--danger:#ef4444}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial,Helvetica,sans-serif;background:var(--bg);color:#0f1724;min-height:100vh;padding:16px}
+    .wrap{max-width:980px;margin:0 auto}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+    input[type=text],input[type=number]{padding:10px;border-radius:10px;border:1px solid #e6edf3;background:#fff;min-width:0}
+    button{appearance:none;border:0;background:var(--accent);color:#fff;padding:10px 12px;border-radius:10px;font-weight:600;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid #e6edf3;color:var(--muted)}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    @media(max-width:720px){.grid{grid-template-columns:1fr}}
+    .card{background:var(--card);padding:14px;border-radius:12px;border:1px solid #e6edf3}
+    .card h2{margin:0 0 8px;font-size:16px}
+    ul{margin:0;padding:0;list-style:none}
+    li{padding:8px;border-radius:8px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .number{font-weight:700}
+    .player{font-weight:600}
+    .player-active{color:var(--success)}
+    .number-elim{opacity:0.45;text-decoration:line-through}
+
+    /* Number tiles (tap targets) */
+    .numbers-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px}
+    .tile{background:#f8fafc;border:1px solid #e6edf3;padding:12px;border-radius:10px;text-align:center;font-weight:700;cursor:pointer}
+    .tile.small{padding:8px;font-size:0.95em}
+    .tile.dead{opacity:0.45;text-decoration:line-through;background:#fff0f0;border-color:#fee2e2}
+
+    /* modals */
+    .modal-wrap{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(12,18,22,0.4);z-index:60;padding:20px}
+    .modal{background:#fff;padding:16px;border-radius:12px;min-width:260px;max-width:420px;border:1px solid #e6edf3;box-shadow:0 8px 30px rgba(11,15,20,0.06)}
+    .modal h3{margin:0 0 8px}
+    .modal p{margin:6px 0}
+    .modal .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+
+    /* confetti */
+    .confetti{position:fixed;inset:0;pointer-events:none;z-index:70}
+    .confetti .piece{position:absolute;width:10px;height:16px;opacity:0.95;transform-origin:center;animation:fall 2200ms linear forwards}
+    @keyframes fall{0%{transform:translateY(-10vh) rotate(0) scale(1)}100%{transform:translateY(110vh) rotate(720deg) scale(1)}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>River Valley Killers Darts</h1>
+    </header>
+
+    <div class="controls">
+      <input id="playerName" type="text" placeholder="Player name" aria-label="Player name" />
+      <button id="addBtn">Add Player</button>
+
+      <label style="display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px">
+        <input id="livesInput" type="number" value="3" min="1" style="width:72px;padding:8px;border-radius:8px;background:#fff;border:1px solid #e6edf3" /> Lives each
+      </label>
+
+      <button id="startBtn" class="ghost">Start Game</button>
+      <button id="resetBtn" class="ghost">Reset</button>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Numbers & Lives</h2>
+        <div id="numbersList" class="numbers-grid" aria-live="polite"></div>
+        <p id="numbersHint" style="color:var(--muted);font-size:13px;margin-top:8px">Numbers are hidden until you start the game.</p>
+      </div>
+
+      <div class="card">
+        <h2>Players</h2>
+        <ul id="playersList"></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Assignment Modal -->
+  <div id="assignModal" class="modal-wrap" role="dialog" aria-hidden="true">
+    <div class="modal">
+      <h3>Your secret number</h3>
+      <p id="assignBody" style="font-size:20px;font-weight:700"></p>
+      <div class="actions">
+        <button id="assignOk" class="ghost">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm decrement modal -->
+  <div id="confirmModal" class="modal-wrap" role="dialog" aria-hidden="true">
+    <div class="modal">
+      <h3 id="confirmTitle">Confirm Hit</h3>
+      <p id="confirmBody"></p>
+      <div class="actions">
+        <button id="confirmCancel" class="ghost">Cancel</button>
+        <button id="confirmOk">Hit</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Info modal (elimination / winner / dud) -->
+  <div id="infoModal" class="modal-wrap" role="dialog" aria-hidden="true">
+    <div class="modal">
+      <h3 id="infoTitle">Info</h3>
+      <div id="infoBody"></div>
+      <div class="actions">
+        <button id="infoOk" class="ghost">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="confetti" class="confetti" aria-hidden="true"></div>
+
+<script>
+// ===== state =====
+const allNumbers = Array.from({length:20},(_,i)=>String(i+1)).concat(['BULL']);
+let available = [...allNumbers];
+let players = [];           // confirmed player names
+let assigned = {};          // name -> number (secret)
+let lives = {};             // number -> lives (initialized at start)
+let dudSet = new Set();     // dud numbers
+let playOrder = [];         // active players
+let current = 0;
+let pending = null;         // pending assignment before OK
+let started = false;
+let uiMixed = [];           // mixed order of numbers for UI once started
+
+// ===== DOM refs =====
+const playerName = document.getElementById('playerName');
+const addBtn = document.getElementById('addBtn');
+const startBtn = document.getElementById('startBtn');
+const resetBtn = document.getElementById('resetBtn');
+const livesInput = document.getElementById('livesInput');
+const numbersList = document.getElementById('numbersList');
+const numbersHint = document.getElementById('numbersHint');
+const playersList = document.getElementById('playersList');
+
+const assignModal = document.getElementById('assignModal');
+const assignBody = document.getElementById('assignBody');
+const assignOk = document.getElementById('assignOk');
+
+const confirmModal = document.getElementById('confirmModal');
+const confirmTitle = document.getElementById('confirmTitle');
+const confirmBody = document.getElementById('confirmBody');
+const confirmOk = document.getElementById('confirmOk');
+const confirmCancel = document.getElementById('confirmCancel');
+
+const infoModal = document.getElementById('infoModal');
+const infoTitle = document.getElementById('infoTitle');
+const infoBody = document.getElementById('infoBody');
+const infoOk = document.getElementById('infoOk');
+
+const confettiEl = document.getElementById('confetti');
+
+// ===== helpers =====
+function show(modal){ modal.style.display='flex'; modal.setAttribute('aria-hidden','false') }
+function hide(modal){ modal.style.display='none'; modal.setAttribute('aria-hidden','true') }
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]] } }
+
+// ===== add player flow =====
+addBtn.addEventListener('click', ()=>{
+  if (started) return alert('Game already started — reset to add new players');
+  const name = playerName.value.trim();
+  if (!name) return alert('Enter a name');
+  if (players.includes(name)) return alert('Name already used');
+  if (available.length === 0) return alert('No numbers left');
+
+  const idx = Math.floor(Math.random()*available.length);
+  const num = available.splice(idx,1)[0];
+  pending = {name,num};
+  assignBody.textContent = num;
+  show(assignModal);
+});
+
+assignOk.addEventListener('click', ()=>{
+  if (!pending){ hide(assignModal); return }
+  const {name,num} = pending;
+  players.push(name);
+  playOrder.push(name);
+  assigned[name] = num; // secret mapping kept internal
+  pending = null;
+  playerName.value = '';
+  hide(assignModal);
+  renderPlayers();
+});
+
+// ===== start game =====
+startBtn.addEventListener('click', ()=>{
+  if (started) return;
+  if (players.length === 0) return alert('Add at least one player');
+  const L = Math.max(1, parseInt(livesInput.value,10) || 3);
+
+  // pick up to 2 dud numbers from remaining available numbers
+  shuffle(available);
+  for (let i=0;i<2 && available.length>0;i++){
+    const d = available.shift(); dudSet.add(d);
+  }
+
+  // initialize lives for all numbers (assigned + duds)
+  Object.values(assigned).forEach(n=>lives[n] = L);
+  dudSet.forEach(d=>lives[d] = L);
+
+  // create UI mixed order from numbers (assigned + duds), shuffled
+  uiMixed = Array.from(new Set([...Object.values(assigned), ...Array.from(dudSet)]));
+  shuffle(uiMixed);
+
+  started = true;
+  current = 0;
+  numbersHint.style.display = 'none';
+  renderAll();
+});
+
+// ===== reset =====
+resetBtn.addEventListener('click', ()=>{
+  if (!confirm('Reset game? All data will be lost.')) return;
+  available = [...allNumbers]; players = []; assigned = {}; lives = {}; dudSet = new Set(); playOrder = []; current = 0; pending = null; started = false; uiMixed = []; hide(assignModal); hide(confirmModal); hide(infoModal); confettiEl.innerHTML=''; numbersHint.style.display='block'; renderAll();
+});
+
+// ===== render =====
+function renderAll(){ renderPlayers(); renderNumbers(); }
+function renderPlayers(){ playersList.innerHTML=''; playOrder.forEach((p,i)=>{ const li=document.createElement('li'); li.textContent = p; if (started && i===current) li.classList.add('player-active'); playersList.appendChild(li); }) }
+
+function renderNumbers(){ numbersList.innerHTML = '';
+  if (!started){ numbersList.innerHTML = '<div style="color:var(--muted);padding:10px">Numbers hidden until Start</div>'; return }
+
+  // show tiles in uiMixed order
+  uiMixed.forEach(n => {
+    const life = lives[n] ?? 0;
+    const tile = document.createElement('div');
+    tile.className = 'tile' + (life<=0? ' dead':'');
+    tile.setAttribute('role','button');
+    tile.setAttribute('aria-pressed','false');
+    tile.textContent = `${n} — ${life} lives`;
+
+    // tapping opens a confirm modal to decrement
+    tile.addEventListener('click', ()=>{
+      showConfirmDecrement(n);
+    });
+
+    numbersList.appendChild(tile);
+  });
+}
+
+// ===== confirm decrement =====
+let confirmTarget = null;
+function showConfirmDecrement(number){ if (!started) return; confirmTarget = number; confirmTitle.textContent = 'Register Hit'; confirmBody.textContent = `Reduce life for ${number}?` ; show(confirmModal); }
+confirmCancel.addEventListener('click', ()=>{ confirmTarget = null; hide(confirmModal); });
+confirmOk.addEventListener('click', ()=>{ if (!confirmTarget) return hide(confirmModal); decrement(confirmTarget); confirmTarget = null; hide(confirmModal); });
+
+// ===== game actions =====
+function decrement(number){ if (typeof lives[number] === 'undefined') lives[number] = 0; if (lives[number] <= 0) return; lives[number] = Math.max(0, lives[number]-1);
+
+  if (lives[number] === 0){
+    // find owners (if any)
+    const owners = Object.entries(assigned).filter(([name,num])=>String(num)===String(number)).map(([name])=>name);
+    if (owners.length === 0){
+      // dud eliminated
+      showDud(number);
+    } else {
+      // eliminate owners (reveal their number)
+      owners.forEach(owner=>{
+        const idx = playOrder.indexOf(owner);
+        if (idx !== -1) playOrder.splice(idx,1);
+        const ownerNum = assigned[owner];
+        delete assigned[owner];
+        showElim(owner, ownerNum);
+      });
+    }
+    // ensure UI marks dead
+    updateUIMixedAfterElim(number);
+    if (current >= playOrder.length) current = 0;
+  } else {
+    // advance turn only when number not eliminated
+    advanceTurn();
+  }
+  renderAll();
+  checkWinner();
+}
+
+function updateUIMixedAfterElim(number){ // keep the tile present but marked dead
+  // nothing extra needed; renderNumbers will pick up lives[number]===0
+}
+
+function advanceTurn(){ if (playOrder.length===0) return; current = (current+1) % playOrder.length }
+
+// ===== modals =====
+assignModal.addEventListener('click',(e)=>{ if (e.target === assignModal) hide(assignModal) });
+confirmModal.addEventListener('click',(e)=>{ if (e.target === confirmModal) hide(confirmModal) });
+infoModal.addEventListener('click',(e)=>{ if (e.target === infoModal) hide(infoModal) });
+infoOk.addEventListener('click', ()=> hide(infoModal));
+
+function showElim(name, number){ infoTitle.textContent = 'Player Eliminated'; infoBody.innerHTML = `<p><strong>${name}</strong> is OUT.</p><p>Their number was <strong>${number}</strong>.</p>`; show(infoModal); }
+function showDud(number){ const jokes = [ `Unlucky dud! ${number} was just having a lazy day.`, `${number} was a dud. It didn't even try.`, `Boom. ${number} was a dud.` ]; infoTitle.textContent = 'Dud Eliminated'; infoBody.innerHTML = `<p>${jokes[Math.floor(Math.random()*jokes.length)]}</p>`; show(infoModal); }
+
+// ===== winner =====
+function checkWinner(){ if (playOrder.length === 1 && started){ const winner = playOrder[0]; setTimeout(()=>{ infoTitle.textContent = '🏆 Winner!'; infoBody.innerHTML = `<p><strong>${winner}</strong> wins the game!</p>`; show(infoModal); launchConfetti(); }, 250); } }
+
+// ===== confetti =====
+function launchConfetti(){ confettiEl.innerHTML = ''; const colors = ['#ff4d4f','#ffd166','#4ade80','#60a5fa','#c084fc']; for (let i=0;i<60;i++){ const piece = document.createElement('div'); piece.className = 'piece'; piece.style.left = Math.random()*100 + '%'; piece.style.background = colors[Math.floor(Math.random()*colors.length)]; piece.style.transform = `rotate(${Math.random()*360}deg)`; piece.style.animationDuration = (1200 + Math.random()*1500) + 'ms'; piece.style.width = (6+Math.random()*10) + 'px'; piece.style.height = (8+Math.random()*14) + 'px'; confettiEl.appendChild(piece); } setTimeout(()=>{ confettiEl.innerHTML = '' }, 3500); }
+
+// initial render
+renderAll();
+</script>
+</body>
+</html>
